@@ -6,9 +6,10 @@ interface ImageUploadSlotProps {
   label: string;
   image: string | null;
   onImageChange: (image: string | null) => void;
+  onViewImage?: (image: string) => void;
 }
 
-export function ImageUploadSlot({ label, image, onImageChange }: ImageUploadSlotProps) {
+export function ImageUploadSlot({ label, image, onImageChange, onViewImage }: ImageUploadSlotProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -45,7 +46,8 @@ export function ImageUploadSlot({ label, image, onImageChange }: ImageUploadSlot
           <img 
             src={image} 
             alt={label} 
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" 
+            onClick={() => onViewImage && onViewImage(image)}
+            className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 ${onViewImage ? 'cursor-pointer' : ''}`} 
           />
           <button
             onClick={() => onImageChange(null)}

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ImageUploadSlot } from "@/components/ImageUploadSlot";
+import { ImageModal } from "@/components/ImageModal";
 
 export default function Home() {
   const [character1, setCharacter1] = useState<string | null>(null);
@@ -10,6 +11,9 @@ export default function Home() {
   const [background, setBackground] = useState<string | null>(null);
   
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generatedImage, setGeneratedImage] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedModalImage, setSelectedModalImage] = useState<string | null>(null);
 
   const canGenerate = character1 && character2 && character3 && background;
 
@@ -18,11 +22,15 @@ export default function Home() {
     setCharacter2(null);
     setCharacter3(null);
     setBackground(null);
+    setGeneratedImage(null);
+    setErrorMsg(null);
   };
 
   const handleGenerate = async () => {
     if (!canGenerate) return;
     setIsGenerating(true);
+    setErrorMsg(null);
+    setGeneratedImage(null);
     
     try {
       const response = await fetch('/api/generate', {
@@ -41,11 +49,18 @@ export default function Home() {
       });
       
       const data = await response.json();
-      console.log('Generation response:', data);
-      alert('Generation triggered successfully! Check console for debug output.');
-    } catch (error) {
+      
+      if (!response.ok || data.error) {
+        throw new Error(data.error || 'Failed to generate image');
+      }
+
+      console.log('Generation successful!');
+      if (data.image_base64) {
+        setGeneratedImage(`data:image/png;base64,${data.image_base64}`);
+      }
+    } catch (error: any) {
       console.error('Error triggering generation:', error);
-      alert('Failed to trigger generation.');
+      setErrorMsg(error.message || 'An unexpected error occurred during generation.');
     } finally {
       setIsGenerating(false);
     }
@@ -82,6 +97,7 @@ export default function Home() {
               label="Upload Character 1" 
               image={character1} 
               onImageChange={setCharacter1} 
+              onViewImage={setSelectedModalImage}
             />
           </div>
           <div className="h-full min-h-0">
@@ -89,6 +105,7 @@ export default function Home() {
               label="Upload Character 2" 
               image={character2} 
               onImageChange={setCharacter2} 
+              onViewImage={setSelectedModalImage}
             />
           </div>
           <div className="h-full min-h-0">
@@ -96,6 +113,7 @@ export default function Home() {
               label="Upload Character 3" 
               image={character3} 
               onImageChange={setCharacter3} 
+              onViewImage={setSelectedModalImage}
             />
           </div>
           <div className="h-full min-h-0">
@@ -103,38 +121,76 @@ export default function Home() {
               label="Upload Background" 
               image={background} 
               onImageChange={setBackground} 
+              onViewImage={setSelectedModalImage}
             />
           </div>
         </div>
 
-        {/* Right Column: Action section */}
-        <div className="flex flex-col items-center justify-center p-8 border border-white/10 bg-white/5 backdrop-blur-xl rounded-3xl h-full shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]">
-          <div className="text-center max-w-md w-full">
-            <h2 className="text-2xl font-semibold mb-4 drop-shadow-sm">Ready to Create?</h2>
-            <p className="mb-8 text-[var(--foreground)] opacity-70">
-              When you have uploaded all 3 characters and the background, you can start the generation process.
-            </p>
-            
-            <button
-              onClick={handleGenerate}
-              disabled={!canGenerate || isGenerating}
-              className={`w-full py-4 px-8 text-lg font-bold rounded-xl transition-all duration-300 backdrop-blur-md border ${
-                canGenerate && !isGenerating
-                  ? 'bg-blue-600/60 hover:bg-blue-500/80 border-blue-400/50 text-white shadow-[0_0_20px_rgba(37,99,235,0.3)] hover:shadow-[0_0_30px_rgba(37,99,235,0.5)] hover:-translate-y-1 cursor-pointer'
-                  : 'bg-white/5 border-white/10 text-[var(--foreground)] opacity-40 cursor-not-allowed'
-              }`}
-            >
-              {isGenerating ? 'Enqueuing to Modal GPU...' : 'Generate Family Image'}
-            </button>
-            
-            {!canGenerate && (
-              <p className="mt-4 text-sm text-red-400/80 drop-shadow-sm">
-                * Please upload all 4 images first
+        {/* Right Column: Action section / Result section */}
+        <div className="flex flex-col items-center justify-center p-8 border border-white/10 bg-white/5 backdrop-blur-xl rounded-3xl h-full shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] relative overflow-hidden">
+          
+          {generatedImage ? (
+             <div className="w-full h-full flex flex-col items-center justify-center animate-in fade-in duration-500">
+               <h2 className="text-xl font-semibold mb-4 drop-shadow-sm">Generated Image</h2>
+               <div className="relative w-full flex-1 max-h-[80%] rounded-2xl overflow-hidden border border-white/20 shadow-2xl bg-black/20">
+                 <img 
+                   src={generatedImage} 
+                   alt="Generated Family" 
+                   onClick={() => setSelectedModalImage(generatedImage)}
+                   className="w-full h-full object-contain cursor-pointer transition-transform hover:scale-[1.02]" 
+                 />
+               </div>
+               <button
+                  onClick={() => setGeneratedImage(null)}
+                  className="mt-6 px-6 py-2 border border-white/20 bg-white/5 hover:bg-white/10 backdrop-blur-md rounded-lg transition-all cursor-pointer shadow-sm"
+               >
+                 Create Another
+               </button>
+             </div>
+          ) : (
+            <div className="text-center max-w-md w-full">
+              <h2 className="text-2xl font-semibold mb-4 drop-shadow-sm">Ready to Create?</h2>
+              <p className="mb-8 text-[var(--foreground)] opacity-70">
+                When you have uploaded all 4 images, you can start the generation process.
               </p>
-            )}
-          </div>
+              
+              <button
+                onClick={handleGenerate}
+                disabled={!canGenerate || isGenerating}
+                className={`w-full py-4 px-8 text-lg font-bold rounded-xl transition-all duration-300 backdrop-blur-md border ${
+                  canGenerate && !isGenerating
+                    ? 'bg-blue-600/60 hover:bg-blue-500/80 border-blue-400/50 text-white shadow-[0_0_20px_rgba(37,99,235,0.3)] hover:shadow-[0_0_30px_rgba(37,99,235,0.5)] hover:-translate-y-1 cursor-pointer'
+                    : 'bg-white/5 border-white/10 text-[var(--foreground)] opacity-40 cursor-not-allowed'
+                }`}
+              >
+                {isGenerating ? 'Generating Image...' : 'Generate Family Image'}
+              </button>
+              
+              {!canGenerate && (
+                <p className="mt-4 text-sm text-red-400/80 drop-shadow-sm">
+                  * Please upload all 4 images first
+                </p>
+              )}
+
+              {/* Error Display */}
+              {errorMsg && (
+                <div className="mt-6 p-4 rounded-xl border border-red-500/30 bg-red-500/10 text-red-200 text-sm animate-in slide-in-from-bottom-2">
+                  <div className="flex items-center gap-2 font-semibold mb-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                    Error
+                  </div>
+                  <p>{errorMsg}</p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
+
+      <ImageModal 
+        image={selectedModalImage} 
+        onClose={() => setSelectedModalImage(null)} 
+      />
     </main>
   );
 }
