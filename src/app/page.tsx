@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ImageUploadSlot } from "@/components/ImageUploadSlot";
 import { ImageModal } from "@/components/ImageModal";
 
@@ -14,6 +14,20 @@ export default function Home() {
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedModalImage, setSelectedModalImage] = useState<string | null>(null);
+  const [generationTimer, setGenerationTimer] = useState(0);
+
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (isGenerating) {
+      setGenerationTimer(0);
+      interval = setInterval(() => {
+        setGenerationTimer(prev => prev + 1);
+      }, 1000);
+    } else {
+      setGenerationTimer(0);
+    }
+    return () => clearInterval(interval);
+  }, [isGenerating]);
 
   const canGenerate = character1 && character2 && character3 && background;
 
@@ -163,7 +177,17 @@ export default function Home() {
                     : 'bg-white/5 border-white/10 text-[var(--foreground)] opacity-40 cursor-not-allowed'
                 }`}
               >
-                {isGenerating ? 'Generating Image...' : 'Generate Family Image'}
+                {isGenerating ? (
+                  <div className="flex items-center justify-center gap-3">
+                    <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span>Generating Image... ({generationTimer}s)</span>
+                  </div>
+                ) : (
+                  'Generate Family Image'
+                )}
               </button>
               
               {!canGenerate && (
