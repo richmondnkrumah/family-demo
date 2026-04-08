@@ -3,6 +3,8 @@
 import { useState, useEffect } from "react";
 import { ImageUploadSlot } from "@/components/ImageUploadSlot";
 import { ImageModal } from "@/components/ImageModal";
+import { supabase } from "@/lib/supabase";
+import { v4 as uuidv4 } from "uuid";
 
 export default function Home() {
   const [character1, setCharacter1] = useState<string | null>(null);
@@ -15,6 +17,7 @@ export default function Home() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedModalImage, setSelectedModalImage] = useState<string | null>(null);
   const [generationTimer, setGenerationTimer] = useState(0);
+  const [loadingText, setLoadingText] = useState("Generating Image...");
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
@@ -40,42 +43,95 @@ export default function Home() {
     setErrorMsg(null);
   };
 
+  const uploadImageToSupabase = async (dataUrl: string, prefix: string) => {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const fileExt = blob.type.split('/')[1] || 'png';
+    const fileName = `${prefix}-${uuidv4()}.${fileExt}`;
+    
+    const { error } = await supabase.storage
+      .from('uploads')
+      .upload(fileName, blob, {
+        contentType: blob.type,
+        upsert: false
+      });
+      
+    if (error) {
+      throw new Error(`Failed to upload ${prefix} image: ${error.message}`);
+    }
+    
+    const { data: { publicUrl } } = supabase.storage.from('uploads').getPublicUrl(fileName);
+    return publicUrl;
+  };
+
   const handleGenerate = async () => {
     if (!canGenerate) return;
     setIsGenerating(true);
     setErrorMsg(null);
     setGeneratedImage(null);
+    setLoadingText("Uploading Input Images...");
     
     try {
+      // 1. Upload images
+      const char1Url = await uploadImageToSupabase(character1!, 'char1');
+      const char2Url = await uploadImageToSupabase(character2!, 'char2');
+      const char3Url = await uploadImageToSupabase(character3!, 'char3');
+      const bgUrl = await uploadImageToSupabase(background!, 'bg');
+      
+      setLoadingText("Triggering GPU Pipeline...");
+      // 2. Call API
       const response = await fetch('/api/generate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           images: {
-            character1,
-            character2,
-            character3,
-            background
+            character1: char1Url,
+            character2: char2Url,
+            character3: char3Url,
+            background: bgUrl
           }
         })
       });
       
       const data = await response.json();
-      
-      if (!response.ok || data.error) {
-        throw new Error(data.error || 'Failed to generate image');
-      }
+      if (!response.ok || data.error) throw new Error(data.error || 'Failed to trigger generation');
 
-      console.log('Generation successful!');
-      if (data.image_base64) {
-        setGeneratedImage(`data:image/png;base64,${data.image_base64}`);
+      const { generationId, image_url } = data;
+      console.log('Generation API returned for ID:', generationId);
+      
+      // If the backend used .remote(), the image is already created and returned!
+      if (image_url) {
+        setGeneratedImage(image_url);
+        setIsGenerating(false);
+        setLoadingText("Generation Complete!");
+      } else {
+        setLoadingText(`Waiting for GPU Worker (ID: ${generationId})...`);
       }
+      
+      // 3. Subscribe to Realtime Updates (handles .spawn() async pattern if image_url wasn't ready)
+      const channel = supabase.channel(`generation_${generationId}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'generations', filter: `id=eq.${generationId}` },
+          (payload) => {
+            const newRecord = payload.new;
+            console.log("Realtime update:", newRecord);
+            if (newRecord.status === 'success' && newRecord.image_url) {
+              setGeneratedImage(newRecord.image_url);
+              setIsGenerating(false);
+              supabase.removeChannel(channel);
+            } else if (newRecord.status === 'error') {
+              setErrorMsg(newRecord.error_message || 'Image generation failed on server.');
+              setIsGenerating(false);
+              supabase.removeChannel(channel);
+            }
+          }
+        )
+        .subscribe();
+
     } catch (error: any) {
       console.error('Error triggering generation:', error);
       setErrorMsg(error.message || 'An unexpected error occurred during generation.');
-    } finally {
       setIsGenerating(false);
     }
   };
@@ -183,7 +239,7 @@ export default function Home() {
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                     </svg>
-                    <span>Generating Image... ({generationTimer}s)</span>
+                    <span>{loadingText} ({generationTimer}s)</span>
                   </div>
                 ) : (
                   'Generate Family Image'
